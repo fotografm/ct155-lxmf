@@ -81,6 +81,34 @@ reset" next to the buttons.
 - Map: the nodes table, all dots and the Live Announces feed (the same as
   the map's own Reset Nodes button).
 
+**Ping** (📶 Ping in the chat's Messages header, enabled once a node is
+selected; result in a popup). Reticulum has no ping that every node answers
+(`rnprobe` only works where probes are on), but every LXMF / NomadNet /
+propagation destination accepts a link. rns-web `ping_node`:
+1. finds a path, requesting one if needed (up to 30 s), and recalls the
+   identity;
+2. matches the hash to `lxmf.delivery`, `lxmf.propagation` or
+   `nomadnetwork.node`;
+3. opens an `RNS.Link` with `track_phy_stats(True)` and waits (RNS's own
+   timeout, ~13 s at 1 hop);
+4. closes it again. About four small packets on air, no message.
+
+The popup shows **Reply** (round trip ms, hops, interface, relay transport
+hash for 2+ hops, **RSSI / SNR / Q** of the reply as ct155's RAK heard it,
+link set-up rate, type, path known or found) or **No reply** and why. Signal
+values are the last hop towards ct155 only. Interface, next hop and signal
+come from rnsd over RPC (rns-web as a client only sees "Local shared
+instance"). One ping at a time. WebSocket: `{"cmd":"ping","dest":…}` →
+`ping_status`, `ping_result`; each result is logged
+(`journalctl -u rns-web | grep "] Ping "`). An occasional "No reply" at
+strong signal is a lost packet on the shared channel: Ping again.
+
+**Reload after a restart:** rns-web sends its start time with the identity
+message; the chat page reloads itself when it reconnects to a restarted
+rns-web (not while text is typed in the message box), so it never keeps
+running old page code after an update. The outer page also reloads the chat
+pane when its 5 s service poll sees rns-web come back.
+
 No login: anyone on the LAN can use the buttons.
 
 ## Radio pane
@@ -120,7 +148,8 @@ page. txpower (22), airtime limits and comments are not touched.
   carries the green hostname); no own size control. Added 2026-11-30:
   `POST /clear-announces` + `~/rns-web/announces-cleared-at` (see Clear
   announce lists), and a message from someone not in the list adds them at
-  once. Announces : messages = 60 : 40 (`#announces-list` flex 3,
+  once. Also 2026-11-30: Ping (`ping_node`, `run_ping`) and `SERVER_STARTED`
+  (auto-reload). Announces : messages = 60 : 40 (`#announces-list` flex 3,
   `#messages-panel` flex 2 in `rns-index.html`).
 - `rns-map/` — from ct168: `RNS_MAP_HOST` environment variable (default
   0.0.0.0); `static/index.html` uses `/map/ws`, `/map/reset`,
