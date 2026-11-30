@@ -1,0 +1,24 @@
+[Unit]
+Description=ct155 RNS LoRa map (127.0.0.1:8085, rnsd client)
+After=rnsd.service network-online.target
+Requires=rnsd.service
+PartOf=rnsd.service
+
+[Service]
+Type=simple
+User=user
+WorkingDirectory=/home/user/rns-map
+Environment=PYTHONUNBUFFERED=1
+Environment=RNS_MAP_HOST=127.0.0.1
+Environment=RNS_MAP_PORT=8085
+Environment=RNS_MAP_NODE_NAME=ct155
+Environment="RNS_MAP_NODE_SUB=RAK4631 RNode LoRa only"
+# Wait for rnsd's shared instance, else RNS would start a standalone instance.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 90); do /home/user/venv/bin/rnstatus >/dev/null 2>&1 && exit 0; sleep 1; done; echo "rnsd shared instance not up"; exit 1'
+ExecStart=/home/user/venv/bin/python rns_map.py
+Restart=always
+RestartSec=15
+SyslogIdentifier=rns-map
+
+[Install]
+WantedBy=multi-user.target rnsd.service

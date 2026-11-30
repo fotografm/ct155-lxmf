@@ -1,0 +1,23 @@
+[Unit]
+Description=ct155 LXMF chat rns-web (127.0.0.1:8082/8083, rnsd client)
+After=rnsd.service network-online.target
+Requires=rnsd.service
+PartOf=rnsd.service
+
+[Service]
+Type=simple
+User=user
+WorkingDirectory=/home/user/rns-web
+Environment=PYTHONUNBUFFERED=1
+# rnstatus for the noise-floor reading comes from this venv
+Environment=PATH=/home/user/venv/bin:/usr/local/bin:/usr/bin:/bin
+# Wait for rnsd's shared instance. If rns-web started first it would become
+# the shared instance itself and grab the RNode.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 90); do /home/user/venv/bin/rnstatus >/dev/null 2>&1 && exit 0; sleep 1; done; echo "rnsd shared instance not up"; exit 1'
+ExecStart=/home/user/venv/bin/python /home/user/rns-web/rns-web.py
+Restart=always
+RestartSec=10
+
+[Install]
+# rnsd.service too: starting rnsd (page button) brings this back if enabled
+WantedBy=multi-user.target rnsd.service
