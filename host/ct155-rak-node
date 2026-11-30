@@ -1,0 +1,21 @@
+#!/bin/sh
+# ct155-rak-node — called by udev on x12-4 (99-ct155-rak4631.rules). Took over from ct168 on 2026-11-29..
+#
+# Keeps /dev/ct155-rak/rak4631 = a device node for the RAK4631's CURRENT tty.
+# The directory is bind-mounted into ct155 at /dev/rak, so rnsd in the
+# container always opens /dev/rak/rak4631 — whether the board came back as
+# ttyACM0 or ttyACM1 after a reset, and even if it was plugged in after the
+# container started.
+#
+# Owner 100000:100020 = root:dialout inside the unprivileged container.
+#   ct155-rak-node add <major> <minor>
+#   ct155-rak-node remove
+
+DIR=/dev/ct155-rak
+NODE=$DIR/rak4631
+
+mkdir -p "$DIR"
+rm -f "$NODE"
+[ "$1" = add ] || exit 0
+mknod -m 660 "$NODE" c "$2" "$3"
+chown 100000:100020 "$NODE"

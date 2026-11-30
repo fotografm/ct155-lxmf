@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ct155 &mdash; LXMF LoRa node</title>
+<!-- ct155-lxmf: the one page on :80. Left: LXMF chat (rns-web, /chat/) with
+     its Announce Now button, then the noise floor graph (rns-web /chatws).
+     Right: LoRa map (rns-map, /map/) on top, then the Radio pane (frequency,
+     bandwidth, SF, CR: writes ~/.reticulum/config and restarts rnsd), then
+     services + container buttons. -->
+<style>
+:root {
+    --bg:#0b0d12; --panel:#10131b; --panel2:#0d0f15; --border:#222233;
+    --text:#d8d8e8; --muted:#8888aa; --dim:#555577;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { background:var(--bg); color:var(--text); font-family:monospace; font-size:13px; }
+body { height:calc(100vh / var(--pz, 1)); display:flex; flex-direction:column; overflow:hidden; }
+
+#topbar { display:flex; align-items:center; gap:14px; padding:6px 14px; flex-shrink:0;
+          background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.host { color:#66dd66; font-weight:bold; font-size:22px; letter-spacing:1px; }  /* hostname, same on every page */
+#topbar .sub { color:var(--muted); font-size:11px; letter-spacing:2px; text-transform:uppercase; }
+.badge { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted);
+         padding:2px 8px; border:1px solid var(--border); border-radius:3px; background:var(--panel2); }
+.badge .val { color:var(--text); }
+#clock { margin-left:auto; font-size:11px; color:var(--dim); }
+
+.dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; background:#cccc00; }
+.dot.active   { background:#44ee44; box-shadow:0 0 6px #44ee44; }
+.dot.inactive { background:#444466; }
+.dot.failed   { background:#ee4444; box-shadow:0 0 6px #ee4444; }
+
+#main { flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:6px; }
+.col { display:flex; flex-direction:column; gap:6px; min-height:0; min-width:0; }
+.pane { background:var(--panel); border:1px solid var(--border); border-radius:4px;
+        display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.pane-title { font-size:10px; text-transform:uppercase; letter-spacing:3px; color:var(--muted);
+              padding:4px 10px; border-bottom:1px solid var(--border); background:var(--panel2);
+              display:flex; align-items:center; gap:10px; flex-shrink:0; }
+.pane-title .right { margin-left:auto; letter-spacing:1px; text-transform:none; }
+iframe { border:0; width:100%; flex:1; min-height:0; background:var(--bg); display:block; }
+
+#chat-pane  { flex:1; }
+#noise-pane { height:170px; flex-shrink:0; }
+#noise-reading { color:#66dd66; font-weight:bold; font-size:13px; }
+#noise-wrap { flex:1; min-height:0; padding:2px 6px 4px; position:relative; }
+#noise-msg  { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+              color:var(--dim); font-size:11px; pointer-events:none; }
+#map-pane   { flex:1; }
+#svc-pane   { flex-shrink:0; padding-bottom:22px; }   /* room for the A− A+ control */
+
+#radio-pane { flex-shrink:0; }
+#radio-now  { color:var(--text); }
+#radio-now .on  { color:#66dd66; }
+#radio-now .off { color:#ee6666; }
+#radio-row  { display:flex; align-items:center; gap:8px; padding:7px 10px 4px; flex-wrap:wrap; font-size:12px; }
+#radio-row label { color:var(--muted); display:flex; align-items:center; gap:4px; }
+#radio-row select, #radio-row input {
+    font-family:monospace; font-size:12px; background:var(--panel2); color:var(--text);
+    border:1px solid #33354a; border-radius:3px; padding:2px 4px; }
+#r-freq { width:92px; }
+#radio-row .btns { display:flex; gap:6px; margin-left:auto; }
+.b-apply { border:1px solid #2a4a8a; background:#0e1630; color:#88aaff; }
+#radio-msg { font-size:11px; padding:0 10px 6px; min-height:1.4em; color:var(--muted); }
+#radio-msg.ok   { color:#66dd66; }
+#radio-msg.err  { color:#ee6666; }
+#radio-msg.busy { color:#ddaa44; }
+
+.svc-row { display:flex; align-items:center; gap:8px; padding:5px 10px; border-bottom:1px solid #181a24; flex-wrap:wrap; }
+.svc-label { flex:1; min-width:150px; font-size:12px; }
+.svc-ver   { font-size:11px; color:#66dd66; white-space:nowrap; }
+.svc-state { width:80px; font-size:10px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); }
+.svc-btns { display:flex; gap:5px; }
+button { font-family:monospace; font-size:11px; letter-spacing:1px; padding:3px 10px; border-radius:3px; cursor:pointer; }
+.b-start   { border:1px solid #2a6a2a; background:#0a1a0a; color:#66ee66; }
+.b-stop    { border:1px solid #6a2a2a; background:#1a0a0a; color:#ee6666; }
+.b-restart { border:1px solid #664400; background:#1a1000; color:#ddaa44; }
+.b-clear   { border:1px solid #6a2a6a; background:#1a0a1a; color:#ee88ee; }
+button:disabled { opacity:.3; cursor:default; }
+.protected { font-size:10px; color:var(--dim); }
+#sys-row { display:flex; gap:8px; padding:8px 10px; align-items:center; flex-wrap:wrap; }
+#sys-row .note { font-size:10px; color:var(--dim); margin-left:auto; }
+#sys-msg { font-size:11px; color:#ddaa44; padding:0 10px 6px; min-height:1em; }
+
+/* phone / narrow: one column, chat first, then map, then services */
+@media (max-width: 900px) {
+    body { height:auto; overflow:auto; }
+    #main { grid-template-columns:1fr; }
+    #chat-pane { flex:none; height:calc(75vh / var(--pz, 1)); }
+    #map-pane  { flex:none; height:calc(60vh / var(--pz, 1)); }
+    #radio-row .btns { margin-left:0; }
+}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+    <span class="host">ct155</span>
+    <span class="sub">LXMF LoRa node &middot; RAK4631 RNode</span>
+    <span class="badge"><span class="dot" id="d-rnsd"></span>rnsd <span class="val" id="v-rnsd">&mdash;</span></span>
+    <span class="badge"><span class="dot" id="d-rnode"></span>RNode <span class="val" id="v-rnode">&mdash;</span></span>
+    <span id="clock"></span>
+</div>
+
+<div id="main">
+    <div class="col">
+        <div class="pane" id="chat-pane">
+            <iframe id="chat-frame" src="/chat/" title="LXMF chat"></iframe>
+        </div>
+        <div class="pane" id="noise-pane">
+            <div class="pane-title">RNode noise floor &mdash; 5 min <span class="right" id="noise-reading">-- dBm</span></div>
+            <div id="noise-wrap"><canvas id="noiseChart"></canvas><div id="noise-msg">waiting for readings&hellip;</div></div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="pane" id="map-pane">
+            <iframe id="map-frame" src="/map/" title="LoRa map"></iframe>
+        </div>
+        <div class="pane" id="radio-pane">
+            <div class="pane-title">Radio <span class="right" id="radio-now">&mdash;</span></div>
+            <div id="radio-row">
+                <label>Preset <select id="r-preset"></select></label>
+                <label>Freq <input id="r-freq" type="number" step="0.001" min="869.400" max="869.650"> MHz</label>
+                <label>BW <select id="r-bw"></select></label>
+                <label>SF <select id="r-sf"></select></label>
+                <label>CR <select id="r-cr"></select></label>
+                <span class="btns">
+                    <button class="b-apply" id="r-apply" onclick="radioApply()">Apply</button>
+                    <button class="b-restart" id="r-undo" onclick="radioUndo()" disabled>&#8630; Undo last</button>
+                </span>
+            </div>
+            <div id="radio-msg">869.400&ndash;869.650 MHz only. txpower stays 22. Apply restarts rnsd (chat + map back in ~20 s).</div>
+        </div>
+        <div class="pane" id="svc-pane">
+            <div class="pane-title">Services <span class="right" id="tick"></span></div>
+            <div id="svc-list"><div class="svc-row" style="color:var(--dim)">Loading&hellip;</div></div>
+            <div id="sys-row">
+                <button class="b-clear" onclick="clearAnnounces()">&#10006; Clear announce lists</button>
+                <button class="b-restart" onclick="sysAction('reboot')">&#8635; Restart CT</button>
+                <button class="b-stop" onclick="sysAction('shutdown')">&#9211; Power off CT</button>
+                <span class="note">Stop also disables (stays off after a reboot). Stopping rnsd stops chat + map.</span>
+            </div>
+            <div id="sys-msg"></div>
+        </div>
+    </div>
+</div>
+
+<script src="/static/chart.umd.min.js"></script>
+<script>
+'use strict';
+
+/* ── Clock ─────────────────────────────────────────────────────────────── */
+function tickClock() {
+    var d = new Date();
+    document.getElementById('clock').textContent = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB');
+}
+setInterval(tickClock, 1000); tickClock();
+
+/* ── Services ──────────────────────────────────────────────────────────── */
+var LABELS = { start:'&#9654; Start', stop:'&#9646;&#9646; Stop', restart:'&#8635; Restart' };
+var lastStatus = {};
+var FRAME_OF = { 'rns-web':'chat-frame', 'rns-map':'map-frame' };
+
+function kind(s) { return (s === 'active' || s === 'inactive' || s === 'failed') ? s : 'unknown'; }
+
+function renderServices(list) {
+    var box = document.getElementById('svc-list');
+    if (!box.dataset.built) {
+        box.innerHTML = '';
+        list.forEach(function (s) {
+            var row = document.createElement('div');
+            row.className = 'svc-row'; row.id = 'svc-' + s.name;
+            var btns = s.actions.length ? s.actions.map(function (a) {
+                return '<button class="b-' + a + '" data-a="' + a + '" onclick="svcAction(\'' + s.name + '\',\'' + a + '\')">' + LABELS[a] + '</button>';
+            }).join('') : '<span class="protected">protected</span>';
+            row.innerHTML = '<span class="dot"></span><span class="svc-label">' + s.label + '</span>' +
+                            '<span class="svc-ver"></span><span class="svc-state"></span><span class="svc-btns">' + btns + '</span>';
+            box.appendChild(row);
+        });
+        box.dataset.built = '1';
+    }
+    list.forEach(function (s) { updateRow(s.name, s.status); });
+}
+
+function updateRow(name, status) {
+    var row = document.getElementById('svc-' + name);
+    if (!row) return;
+    row.querySelector('.dot').className = 'dot ' + kind(status);
+    row.querySelector('.svc-state').textContent = status;
+    row.querySelectorAll('button[data-a]').forEach(function (b) {
+        var a = b.getAttribute('data-a');
+        if (a === 'start') b.disabled = (status === 'active');
+        if (a === 'stop')  b.disabled = (status !== 'active');
+    });
+    // a pane whose service just came up again: reload it (it showed "stopped")
+    var prev = lastStatus[name];
+    if (FRAME_OF[name] && prev && prev !== 'active' && status === 'active') {
+        var f = document.getElementById(FRAME_OF[name]);
+        setTimeout(function () { f.src = f.src; }, 3000);
+    }
+    lastStatus[name] = status;
+    if (name === 'rnsd') {
+        document.getElementById('d-rnsd').className = 'dot ' + kind(status);
+        document.getElementById('v-rnsd').textContent = status;
+    }
+}
+
+function showVersions(list) {
+    list.forEach(function (s) {
+        if (!('version' in s)) return;
+        var el = document.querySelector('#svc-' + s.name + ' .svc-ver');
+        if (!el) return;
+        el.textContent = s.version ? 'v' + s.version : '';
+        el.title = s.version ? 'Version of the rnsd that runs now (from its own start-up log line)' : '';
+    });
+}
+
+function loadServices() {
+    fetch('/api/services').then(function (r) { return r.json(); })
+        .then(function (list) { renderServices(list); showVersions(list); }).catch(function () {});
+}
+
+function svcAction(name, action) {
+    updateRow(name, action === 'stop' ? 'deactivating' : 'activating');
+    fetch('/api/service/' + name + '/' + action, { method:'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (!d.ok) alert('Error: ' + d.message); setTimeout(loadServices, 800); })
+        .catch(function (e) { alert('Request failed: ' + e); });
+}
+
+function sysAction(what) {
+    var q = what === 'reboot'
+        ? 'Restart the ct155 container?'
+        : 'Power OFF the ct155 container?\n\nIt stays off until it is started again on x12-4.';
+    if (!confirm(q)) return;
+    fetch('/api/' + what, { method:'POST' }).then(function (r) { return r.json(); })
+        .then(function (d) { document.getElementById('sys-msg').textContent = d.message; })
+        .catch(function (e) { document.getElementById('sys-msg').textContent = 'Request failed: ' + e; });
+}
+
+function clearAnnounces() {
+    if (!confirm('Clear the announce lists?\n\n' +
+                 '- chat: the whole Announces list, chat partners too (messages stay saved)\n' +
+                 '- map: all nodes (dots) and the Live Announces feed\n\n' +
+                 'They build up again as new announces are heard.')) return;
+    var m = document.getElementById('sys-msg');
+    m.textContent = 'Clearing\u2026';
+    fetch('/api/clear-announces', { method:'POST' }).then(function (r) { return r.json(); })
+        .then(function (d) { m.textContent = (d.ok ? 'Cleared: ' : 'Partly done: ') + d.message; })
+        .catch(function (e) { m.textContent = 'Request failed: ' + e; });
+}
+
+/* ── RNode badge ───────────────────────────────────────────────────────── */
+function loadRNode() {
+    fetch('/api/rnode').then(function (r) { return r.json(); }).then(function (d) {
+        var dot = document.getElementById('d-rnode'), v = document.getElementById('v-rnode');
+        if (!d.rnsd)          { dot.className = 'dot inactive'; v.textContent = 'rnsd stopped'; }
+        else if (d.up === true)  { dot.className = 'dot active';   v.textContent = 'up'; }
+        else if (d.up === false) { dot.className = 'dot failed';   v.textContent = 'down (unplugged?)'; }
+        else                  { dot.className = 'dot';          v.textContent = 'unknown'; }
+    }).catch(function () {});
+}
+
+var cd = 5;
+setInterval(function () {
+    cd--;
+    document.getElementById('tick').textContent = 'refresh in ' + cd + 's';
+    if (cd <= 0) { cd = 5; loadServices(); loadRNode(); if (!radioBusy) loadRadio(); }
+}, 1000);
+loadServices(); loadRNode();
+
+/* ── Radio pane ────────────────────────────────────────────────────────── */
+var radio = null, radioBuilt = false, radioDirty = false, radioBusy = false;
+function fmtBw(b)  { return (b / 1000) + ' kHz'; }
+function fmtSet(r) { return (r.frequency / 1e6).toFixed(3) + ' MHz \u00b7 ' + fmtBw(r.bandwidth) +
+                            ' \u00b7 SF' + r.spreadingfactor + ' \u00b7 CR' + r.codingrate; }
+function kbps(r)   { var sf = r.spreadingfactor, cr = r.codingrate, bw = r.bandwidth;
+                     return (sf * ((4 / cr) / (Math.pow(2, sf) / (bw / 1000))) * 1000 / 1000).toFixed(2) + ' kbps'; }
+function same(a, b) { return a && b && a.frequency === b.frequency && a.bandwidth === b.bandwidth &&
+                      a.spreadingfactor === b.spreadingfactor && a.codingrate === b.codingrate; }
+function opt(sel, v, t) { var o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
+
+function fieldsValue() {
+    return { frequency: Math.round(parseFloat(document.getElementById('r-freq').value) * 1e6),
+             bandwidth: parseInt(document.getElementById('r-bw').value, 10),
+             spreadingfactor: parseInt(document.getElementById('r-sf').value, 10),
+             codingrate: parseInt(document.getElementById('r-cr').value, 10) };
+}
+function setFields(r) {
+    document.getElementById('r-freq').value = (r.frequency / 1e6).toFixed(3);
+    document.getElementById('r-bw').value = r.bandwidth;
+    document.getElementById('r-sf').value = r.spreadingfactor;
+    document.getElementById('r-cr').value = r.codingrate;
+    matchPreset();
+}
+function matchPreset() {
+    var v = fieldsValue(), sel = document.getElementById('r-preset'), idx = 'custom';
+    radio.presets.forEach(function (p, i) { if (same(p, v)) idx = String(i); });
+    sel.value = idx;
+}
+function radioMsg(text, cls) { var m = document.getElementById('radio-msg'); m.textContent = text; m.className = cls || ''; }
+
+function buildRadio() {
+    var p = document.getElementById('r-preset');
+    radio.presets.forEach(function (x, i) { opt(p, i, x.name); });
+    opt(p, 'custom', 'Custom');
+    radio.bandwidths.forEach(function (b) { opt(document.getElementById('r-bw'), b, fmtBw(b)); });
+    radio.sfs.forEach(function (x) { opt(document.getElementById('r-sf'), x, x); });
+    radio.crs.forEach(function (x) { opt(document.getElementById('r-cr'), x, '4/' + x); });
+    p.onchange = function () {
+        if (p.value === 'custom') return;
+        setFields(radio.presets[parseInt(p.value, 10)]); radioDirty = true;
+    };
+    ['r-freq', 'r-bw', 'r-sf', 'r-cr'].forEach(function (id) {
+        document.getElementById(id).addEventListener('input', function () { radioDirty = true; matchPreset(); });
+    });
+    radioBuilt = true;
+}
+
+function liveState(d) {
+    var l = d.live || {};
+    if (!l.rnsd) return { cls: 'off', text: 'rnsd stopped' };
+    if (l.up !== true) return { cls: 'off', text: 'RNode not up' };
+    if (l.bitrate && Math.abs(l.bitrate - d.config_bitrate) > 1) return { cls: 'off', text: 'running settings differ: restart rnsd' };
+    return { cls: 'on', text: 'on air' };
+}
+
+function showRadio(d) {
+    radio = d;
+    if (!radioBuilt) buildRadio();
+    if (!radioDirty) setFields(d.config);
+    var st = liveState(d);
+    document.getElementById('radio-now').innerHTML = fmtSet(d.config) + ' \u00b7 ' + kbps(d.config) +
+        ' \u00b7 <span class="' + st.cls + '">' + st.text + '</span>';
+    var u = document.getElementById('r-undo');
+    u.disabled = !d.undo || radioBusy;
+    u.title = d.undo ? 'Back to ' + fmtSet(d.undo) : 'Nothing to undo';
+    document.getElementById('r-apply').disabled = radioBusy;
+}
+
+function loadRadio() {
+    return fetch('/api/radio').then(function (r) { return r.json(); })
+        .then(function (d) { if (d.ok) showRadio(d); return d; }).catch(function () {});
+}
+
+function radioCheck(v) {
+    var lo = radio.band[0], hi = radio.band[1];
+    if (!(v.frequency > 0)) return 'Enter a frequency in MHz.';
+    if (v.frequency - v.bandwidth / 2 < lo || v.frequency + v.bandwidth / 2 > hi)
+        return 'At ' + fmtBw(v.bandwidth) + ' the centre must be ' + ((lo + v.bandwidth / 2) / 1e6).toFixed(4) +
+               ' to ' + ((hi - v.bandwidth / 2) / 1e6).toFixed(4) + ' MHz (869.400\u2013869.650 MHz band).';
+    if (same(v, radio.config)) return 'These are the settings already in use.';
+    return null;
+}
+
+function radioSend(url, body, label) {
+    radioBusy = true; showRadio(radio);
+    radioMsg(label + ': writing config, restarting rnsd\u2026', 'busy');
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                 body: body ? JSON.stringify(body) : null })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d.ok) { radioBusy = false; radioMsg(d.message, 'err'); loadRadio(); return; }
+            radioDirty = false;
+            waitUp(d.config, Date.now());
+        })
+        .catch(function (e) { radioBusy = false; radioMsg('Request failed: ' + e, 'err'); });
+}
+
+function waitUp(want, t0) {
+    loadRadio().then(function (d) {
+        var secs = Math.round((Date.now() - t0) / 1000);
+        if (d && d.ok && same(d.config, want) && liveState(d).cls === 'on') {
+            radioBusy = false; showRadio(d);
+            radioMsg('RNode up on ' + fmtSet(want) + ' (' + kbps(want) + ') after ' + secs + ' s.', 'ok');
+            setTimeout(function () {   // chat + map were restarted with rnsd
+                ['chat-frame', 'map-frame'].forEach(function (id) { var f = document.getElementById(id); f.src = f.src; });
+            }, 4000);
+            loadServices();
+            return;
+        }
+        if (secs >= 30) {
+            radioBusy = false; if (d && d.ok) showRadio(d);
+            radioMsg('RNode is not up on the new settings after 30 s. Press \u21b6 Undo last to go back.', 'err');
+            return;
+        }
+        radioMsg('Restarting rnsd\u2026 waiting for the RNode (' + secs + ' s)', 'busy');
+        setTimeout(function () { waitUp(want, t0); }, 2000);
+    });
+}
+
+function radioApply() {
+    if (!radio || radioBusy) return;
+    var v = fieldsValue(), err = radioCheck(v);
+    if (err) { radioMsg(err, 'err'); return; }
+    if (!confirm('Change the radio to\n\n' + fmtSet(v) + '  (' + kbps(v) + ')\n\n' +
+                 'rnsd restarts; chat and map are back in about 20 s.\n' +
+                 'ct155 then only hears nodes on these same settings.')) return;
+    radioSend('/api/radio', v, 'Apply');
+}
+
+function radioUndo() {
+    if (!radio || !radio.undo || radioBusy) return;
+    if (!confirm('Go back to\n\n' + fmtSet(radio.undo) + '  (' + kbps(radio.undo) + ')\n\nrnsd restarts.')) return;
+    radioSend('/api/radio/undo', null, 'Undo');
+}
+loadRadio();
+
+/* ── Noise floor graph (raspi20's, fed by rns-web over /chatws) ────────── */
+var MAX_POINTS = 300, labels = [], noiseData = [];
+for (var i = 0; i < MAX_POINTS; i++) { labels.push(''); noiseData.push(null); }
+var chart = null;
+function initChart() {
+    if (typeof Chart === 'undefined') { setTimeout(initChart, 300); return; }
+    chart = new Chart(document.getElementById('noiseChart').getContext('2d'), {
+        type: 'line',
+        data: { labels: labels, datasets: [{ label:'Noise Fl.', data: noiseData,
+                borderColor:'#44ddaa', backgroundColor:'rgba(68,221,170,0.08)',
+                borderWidth:1.5, pointRadius:0, fill:true, spanGaps:true, tension:0.25 }] },
+        options: { animation:false, responsive:true, maintainAspectRatio:false,
+            plugins:{ legend:{display:false}, tooltip:{enabled:false} },
+            scales:{ x:{ display:false },
+                     y:{ ticks:{ color:'#8888aa', font:{size:10}, callback:function (v) { return v + ' dBm'; } },
+                         grid:{ color:'#1c1e2a' } } } }
+    });
+}
+initChart();
+
+var noiseWs, gotNoise = false;
+function connectNoise() {
+    noiseWs = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/chatws');
+    noiseWs.onclose = function () { setTimeout(connectNoise, 3000); };
+    noiseWs.onmessage = function (e) {
+        var msg; try { msg = JSON.parse(e.data); } catch (x) { return; }
+        if (msg.type !== 'noise_sample') return;
+        noiseData.shift(); noiseData.push(msg.noise_db);
+        document.getElementById('noise-reading').textContent = msg.noise_db + ' dBm';
+        if (!gotNoise) { gotNoise = true; document.getElementById('noise-msg').style.display = 'none'; }
+        if (chart) chart.update('none');
+    };
+}
+connectNoise();
+</script>
+<script src="/static/textsize.js"></script>
+</body>
+</html>

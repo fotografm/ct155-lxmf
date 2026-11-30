@@ -1,0 +1,15 @@
+[Unit]
+Description=ct155 page on port 80 (chat, noise, map, services)
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/user/ct155-lxmf
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/user/venv/bin/python /home/user/ct155-lxmf/landing/landing_server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
