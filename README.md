@@ -8,7 +8,8 @@ its own identity; same page, same settings.
 
 rnsd owns the radio. The LXMF chat (rns-web, the client from raspi20 /
 fotografm/lxmf-webchat-app) and the LoRa map (rns-map) are shared-instance
-clients of rnsd. RNode only (no AutoInterface, no TCP), **transport OFF**.
+clients of rnsd. RNode only (no AutoInterface, no TCP), **transport ON** (since
+2026-12-01: ct155 relays announces and paths over LoRa).
 
 ```
  ┌──────────── ct155  LXMF LoRa node   [rnsd ●] [RNode ●] ───────── clock ┐
@@ -33,7 +34,7 @@ services.
  x12-4 host                               ct155-lxmf (LXC)
  RAK4631 ─USB (serial)─ udev ─ /dev/ct155-rak/rak4631 ══bind══ /dev/rak/rak4631
                                                                   │
-                                                     rnsd (shared instance, transport OFF)
+                                                     rnsd (shared instance, transport ON) 
                                                        ├─ rns-web  127.0.0.1:8082 (page) + :8083 (WS)
                                                        └─ rns-map  127.0.0.1:8085 (page + WS)
                                                                   │
@@ -151,6 +152,24 @@ page. txpower (22), airtime limits and comments are not touched.
   once. Also 2026-11-30: Ping (`ping_node`, `run_ping`) and `SERVER_STARTED`
   (auto-reload). Announces : messages = 60 : 40 (`#announces-list` flex 3,
   `#messages-panel` flex 2 in `rns-index.html`).
+  Added 2026-12-01:
+  - **Only chat-capable announces are listed** (`lxmf.delivery`,
+    `lxmf.propagation`, `nomadnetwork.node`). MeshChat also announces a
+    `call.audio` destination under the same display name; when that hash won
+    the name-based dedup, Ping said "unknown destination type" and chat went
+    to the wrong address. An `lxmf.delivery` hash now always replaces another
+    type with the same name (`_rehome_peer` moves the list entry and stored
+    messages, WS event `announce_remove`).
+  - **Ping safety net:** a non-LXMF/NomadNet hash is pinged via the same
+    identity's `lxmf.delivery` address (`pinged_instead` in the result).
+  - **Announce names:** LXMF sends a msgpack list `[name, stamp_cost, ...]`
+    (LXMF >= 1.3: 4+ items plus trailing data); NomadNet nodes and old LXMF
+    send plain UTF-8 text. msgpack is used only if the first byte is a
+    fixarray (0x90-0x9f, never valid at the start of UTF-8), then only the
+    first object is read. Without that check plain text was misread: Ding's
+    node "Ding loramesh.org delivery stats" showed as **"68"** ("D" = 0x44 =
+    msgpack integer 68).
+  - Ping button: 15 px bold #66dd66 text, green border + glow.
 - `rns-map/` — from ct168: `RNS_MAP_HOST` environment variable (default
   0.0.0.0); `static/index.html` uses `/map/ws`, `/map/reset`,
   `/map/api/config`, and the "Landing Page" button is removed.
@@ -172,7 +191,10 @@ page. txpower (22), airtime limits and comments are not touched.
   `A1D903F3105B7AFC`. Moved from ct168 on 2026-11-29.
 - NL parameters: **869.463 MHz / 125 kHz / SF8 / CR5**, txpower 22, airtime
   limits 10 % long / 33 % short. `mode = full`.
-- `enable_transport = No`: ct155 is an endpoint, it does not relay.
+- `enable_transport = Yes` (since 2026-12-01, was No): ct155 repeats announces
+  and path responses on LoRa, so nodes that can't hear each other directly
+  (e.g. the Cardputer) see the nodes ct155 hears. Only interface is the RNode,
+  so nothing from the internet is bridged onto the radio; airtime limits stay.
 - Change frequency / BW / SF / CR in the **Radio pane** (above). Anything
   else: `~/.reticulum/config` with nano, then Restart rnsd on the page.
 
@@ -254,6 +276,12 @@ rnsd's `$MAINPID` and fails the start (→ restart) otherwise. The page asks
 - RNode badge "down": is `/dev/rak/rak4631` there in the CT
   (`ls -l /dev/rak/`)? On x12-4: `lsusb | grep 239a` — 239a:8029 is the
   RNode app; 239a:0029 means the RAK sits in its bootloader.
+- A node shows up with a number as its name (e.g. "68"): an rns-web older
+  than 2026-12-01 misread a plain-text announce name as msgpack. Update
+  rns-web.py.
+- Ping says "unknown destination type": the list held a MeshChat
+  `call.audio` hash. Fixed 2026-12-01 (see Changes); with older code, Clear
+  announce lists and wait for the node's next announce.
 
 ## License
 
