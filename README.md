@@ -173,6 +173,9 @@ page. txpower (22), airtime limits and comments are not touched.
     timebase, ..., {1: name}]`; the name is taken from the metadata map, and
     the decoder uses `strict_map_key=False` (msgpack refuses integer map keys
     by default, and the raw bytes were shown instead).
+  - Names for senders/conversations stored without one (2026-12-02): taken
+    from Reticulum's stored announce data (`known_name()`); decoding is one
+    function, `name_from_app_data()`. Message times stay the sender's own.
   - Ping button: 15 px bold #66dd66 text, green border + glow.
 - `rns-map/` — from ct168: `RNS_MAP_HOST` environment variable (default
   0.0.0.0); `static/index.html` uses `/map/ws`, `/map/reset`,
