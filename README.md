@@ -199,6 +199,18 @@ page. txpower (22), airtime limits and comments are not touched.
   and path responses on LoRa, so nodes that can't hear each other directly
   (e.g. the Cardputer) see the nodes ct155 hears. Only interface is the RNode,
   so nothing from the internet is bridged onto the radio; airtime limits stay.
+- **Announce rate limit OFF** (since 2026-12-02): `default_ar_target = 1`,
+  `default_ar_grace = 1000` in `[reticulum]`; `rnstatus -A` shows
+  `t:1s/p:0s/g:1000`. Reticulum's default (`DEFAULT_AR_TARGET = 3600`,
+  `DEFAULT_AR_GRACE = 5`, RNS `Interface.py`) stops re-broadcasting a
+  destination that announces more often than hourly once it has more than 5
+  violations, until an hour has passed (`Transport.py`, `rate_blocked`). The
+  path is still learned locally, so ct155's own chat list shows every announce,
+  but nodes behind ct155 only got about one per hour: Ding's LXMF address
+  announces every 15 min, and the Cardputer (2 hops) saw Ding's 07:33 announce
+  but not 06:48/07:03/08:03 (confirmed on ct172/ct174, which record relayed
+  copies as on-air hops 1). Turned off for experiments; for normal use
+  `default_ar_target = 600` relays any node announcing at most every 10 min.
 - Change frequency / BW / SF / CR in the **Radio pane** (above). Anything
   else: `~/.reticulum/config` with nano, then Restart rnsd on the page.
 
