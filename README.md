@@ -169,6 +169,10 @@ page. txpower (22), airtime limits and comments are not touched.
     first object is read. Without that check plain text was misread: Ding's
     node "Ding loramesh.org delivery stats" showed as **"68"** ("D" = 0x44 =
     msgpack integer 68).
+  - Propagation-node names (2026-12-02): the announce is `[enabled,
+    timebase, ..., {1: name}]`; the name is taken from the metadata map, and
+    the decoder uses `strict_map_key=False` (msgpack refuses integer map keys
+    by default, and the raw bytes were shown instead).
   - Ping button: 15 px bold #66dd66 text, green border + glow.
 - `rns-map/` — from ct168: `RNS_MAP_HOST` environment variable (default
   0.0.0.0); `static/index.html` uses `/map/ws`, `/map/reset`,
