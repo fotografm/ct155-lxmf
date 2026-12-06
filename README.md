@@ -112,6 +112,14 @@ pane when its 5 s service poll sees rns-web come back.
 
 No login: anyone on the LAN can use the buttons.
 
+**Behind an https reverse proxy** (e.g. a Cloudflare Tunnel + nginx with a
+login) the page needs no changes: everything is on port 80, all URLs are
+relative, and the websockets (`/chatws`, `/map/ws`) switch to `wss://` when the
+page is opened over https. Proxy the whole host (`location /` to
+`http://<ct-ip>:80`) with the `Upgrade`/`Connection` headers and long read
+timeouts. Put the login on the proxy: anyone who gets in can change the radio,
+stop services and restart or power off the container.
+
 ## Radio pane
 
 Changes frequency, bandwidth, SF and CR of `[[RNode RAK4631]]` from the
