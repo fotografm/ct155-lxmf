@@ -310,6 +310,14 @@ rnsd's `$MAINPID` and fails the start (→ restart) otherwise. The page asks
   `call.audio` hash. Fixed 2026-12-01 (see Changes); with older code, Clear
   announce lists and wait for the node's next announce.
 
+## Site addresses
+
+No real IP addresses are kept in this repository: the examples use the
+documentation ranges 192.0.2.x / 198.51.100.x / 203.0.113.x. Give your own
+addresses on the command line, or copy `site.env.example` to `site.env` next
+to the scripts and fill it in once. `site.env` is listed in `.gitignore`, so it
+never ends up in git.
+
 ## License
 
 MIT

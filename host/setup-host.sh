@@ -19,9 +19,11 @@ set -euo pipefail
 
 CTID=155
 NAME=ct155-lxmf
-IP=198.51.100.155/24
-GW=198.51.100.1
-DNS="198.51.100.1"
+# Site addresses are not kept in git: site.env (copied here by deploy-host.sh)
+# sets IP=<ct-ip>/24, GW and DNS (see site.env.example).
+for f in "$(dirname "${BASH_SOURCE[0]}")/site.env" "$(dirname "${BASH_SOURCE[0]}")/../site.env"; do [ -f "$f" ] && . "$f"; done
+: "${IP:?set IP=<ct-ip>/24 in site.env}" "${GW:?set GW= in site.env}"
+DNS=${DNS:-$GW}
 TEMPLATE=local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst
 RAK_SERIAL=A1D903F3105B7AFC                 # udevadm info -q property -n /dev/ttyACM0 | grep SERIAL_SHORT
 OLD_CT=168                                  # had the RAK until 2026-11-29
